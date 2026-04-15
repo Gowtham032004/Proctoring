@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proctor Dashboard - Real-time Monitoring</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1a1a2e;
+            color: #fff;
+            min-height: 100vh;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .header h1 {
+            font-size: 1.8rem;
+        }
+        
+        .stats-bar {
+            display: flex;
+            gap: 30px;
+        }
+        
+        .stat-item {
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+        
+        .stat-label {
+            font-size: 0.9rem;
+            opacity: 0.8;
+        }
+        
+        .main-container {
+            display: grid;
+            grid-template-columns: 1fr 350px;
+            gap: 20px;
+            padding: 20px;
+            max-width: 1800px;
+            margin: 0 auto;
+        }
+        
+        .sessions-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+            gap: 20px;
+        }
+        
+        .session-card {
+            background: #16213e;
+            border-radius: 15px;
+            overflow: hidden;
+            border: 2px solid #0f3460;
+            transition: all 0.3s;
+        }
+        
+        .session-card:hover {
+            border-color: #667eea;
+            transform: translateY(-2px);
+        }
+        
+        .session-card.critical {
+            border-color: #e74c3c;
+            animation: pulse 2s infinite;
+        }
+        
+        .session-card.warning {
+            border-color: #f39c12;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.4); }
+            50% { box-shadow: 0 0 20px 5px rgba(231, 76, 60, 0.4); }
+        }
+        
+        .video-feed {
+            width: 100%;
+            height: 240px;
+            background: #000;
+            position: relative;
+        }
+        
+        .video-feed img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        
+        .video-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.7);
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 0.8rem;
+        }
+        
+        .session-info {
+            padding: 15px;
+        }
+        
+        .session-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .session-id {
+            font-weight: bold;
+            color: #667eea;
+        }
+        
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: bold;
+        }
+        
+        .status-normal {
+            background: #27ae60;
+        }
+        
+        .status-warning {
+            background: #f39c12;
+        }
+        
+        .status-critical {
+            background: #e74c3c;
+        }
+        
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-top: 10px;
+        }
+        
+        .metric {
+            background: #0f3460;
+            padding: 10px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .metric-value {
+            font-size: 1.4rem;
+            font-weight: bold;
+            color: #667eea;
+        }
+        
+        .metric-label {
+            font-size: 0.75rem;
+            opacity: 0.7;
+            margin-top: 4px;
+        }
+        
+        .tracking-info {
+            margin-top: 10px;
+            padding: 10px;
+            background: #0f3460;
+            border-radius: 8px;
+            font-size: 0.85rem;
+        }
+        
+        .tracking-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+        }
+        
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .panel {
+            background: #16213e;
+            border-radius: 15px;
+            padding: 20px;
+        }
+        
+        .panel h3 {
+            margin-bottom: 15px;
+            color: #667eea;
+            font-size: 1.1rem;
+        }
+        
+        .violation-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        
+        .violation-item {
+            background: #0f3460;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            border-left: 4px solid #e74c3c;
+            font-size: 0.85rem;
+        }
+        
+        .violation-item.warning {
+            border-left-color: #f39c12;
+        }
+        
+        .violation-item.low {
+            border-left-color: #3498db;
+        }
+        
+        .violation-time {
+            font-size: 0.75rem;
+            opacity: 0.6;
+            margin-bottom: 5px;
+        }
+        
+        .violation-type {
+            font-weight: bold;
+            margin-bottom: 3px;
+        }
+        
+        .violation-session {
+            font-size: 0.75rem;
+            color: #667eea;
+        }
+        
+        .connection-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 20px;
+        }
+        
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #27ae60;
+            animation: blink 2s infinite;
+        }
+        
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        
+        .gaze-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        
+        .gaze-center { background: #27ae60; }
+        .gaze-away { background: #e74c3c; }
+        .gaze-warning { background: #f39c12; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📹 Proctor Dashboard</h1>
+        <div class="stats-bar">
+            <div class="stat-item">
+                <div class="stat-value" id="activeSessions">0</div>
+                <div class="stat-label">Active Sessions</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="totalViolations">0</div>
+                <div class="stat-label">Total Violations</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="criticalAlerts">0</div>
+                <div class="stat-label">Critical Alerts</div>
+            </div>
+        </div>
+        <div class="connection-status">
+            <span class="status-dot"></span>
+            <span>Connected</span>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <div class="sessions-grid" id="sessionsGrid">
+            <div class="session-card" id="demo-card" style="opacity: 0.6;">
+                <div class="video-feed" style="display: flex; align-items: center; justify-content: center; background: #0f3460;">
+                    <div style="text-align: center; padding: 20px;">
+                        <div style="font-size: 3rem; margin-bottom: 10px;">📹</div>
+                        <div>Waiting for students...</div>
+                        <div style="font-size: 0.8rem; margin-top: 10px; opacity: 0.7;">
+                            Students will appear here when they start exams at<br>
+                            <code>http://localhost:5000/exam</code>
+                        </div>
+                    </div>
+                </div>
+                <div class="session-info">
+                    <div class="session-header">
+                        <span class="session-id">Demo Placeholder</span>
+                        <span class="status-badge status-normal">Waiting</span>
+                    </div>
+                    <div class="metrics-grid">
+                        <div class="metric"><div class="metric-value">-</div><div class="metric-label">Faces</div></div>
+                        <div class="metric"><div class="metric-value">-</div><div class="metric-label">Tab Switches</div></div>
+                        <div class="metric"><div class="metric-value">-</div><div class="metric-label">Violations</div></div>
+                        <div class="metric"><div class="metric-value">-</div><div class="metric-label">Blinks</div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <div class="panel">
+                <h3>🚨 Recent Violations</h3>
+                <div class="violation-list" id="violationList">
+                    <!-- Violations will be added here -->
+                </div>
+            </div>
+
+            <div class="panel">
+                <h3>📊 System Status</h3>
+                <div class="tracking-info">
+                    <div class="tracking-row">
+                        <span>Server Status:</span>
+                        <span style="color: #27ae60;">Online</span>
+                    </div>
+                    <div class="tracking-row">
+                        <span>Frame Rate:</span>
+                        <span id="frameRate">5 FPS</span>
+                    </div>
+                    <div class="tracking-row">
+                        <span>Processing:</span>
+                        <span style="color: #27ae60;">Real-time</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        const sessions = new Map();
+        let totalViolationCount = 0;
+        let criticalAlertCount = 0;
+
+        // Register as proctor
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            socket.emit('register_proctor');
+            loadActiveSessions();
+        });
+
+        // Load active sessions on startup
+        async function loadActiveSessions() {
+            try {
+                const response = await fetch('/api/active-sessions');
+                const data = await response.json();
+                data.forEach(session => {
+                    sessions.set(session.session_id, session);
+                    createSessionCard(session);
+                });
+                updateStats();
+            } catch (e) {
+                console.error('Error loading sessions:', e);
+            }
+        }
+
+        // Handle proctor frame updates
+        socket.on('proctor_frame_update', (data) => {
+            updateSessionCard(data);
+        });
+
+        // Handle violation alerts
+        socket.on('violation_alert', (data) => {
+            addViolation(data);
+            totalViolationCount++;
+            if (data.severity === 'high') criticalAlertCount++;
+            updateStats();
+            
+            // Highlight session card
+            const card = document.getElementById(`session-${data.session_id}`);
+            if (card) {
+                card.classList.add(data.severity === 'high' ? 'critical' : 'warning');
+                setTimeout(() => card.classList.remove('critical', 'warning'), 3000);
+            }
+        });
+
+        // Handle tab switches
+        socket.on('tab_switch_update', (data) => {
+            const session = sessions.get(data.session_id);
+            if (session) {
+                session.tab_switches = data.count;
+                updateSessionMetrics(data.session_id);
+            }
+        });
+
+        function createSessionCard(session) {
+            // Remove demo card if it exists
+            const demoCard = document.getElementById('demo-card');
+            if (demoCard) {
+                demoCard.remove();
+            }
+            
+            // Check if card already exists
+            if (document.getElementById(`session-${session.session_id}`)) {
+                return;
+            }
+            
+            const grid = document.getElementById('sessionsGrid');
+            
+            const card = document.createElement('div');
+            card.className = 'session-card';
+            card.id = `session-${session.session_id}`;
+            
+            card.innerHTML = `
+                <div class="video-feed">
+                    <img id="video-${session.session_id}" src="" alt="Waiting for video...">
+                    <div class="video-overlay">${session.session_id}</div>
+                </div>
+                <div class="session-info">
+                    <div class="session-header">
+                        <span class="session-id">${session.session_id.substring(0, 20)}...</span>
+                        <span class="status-badge status-normal" id="status-${session.session_id}">Normal</span>
+                    </div>
+                    <div class="metrics-grid">
+                        <div class="metric">
+                            <div class="metric-value" id="faces-${session.session_id}">-</div>
+                            <div class="metric-label">Faces</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric-value" id="tabs-${session.session_id}">${session.tab_switches || 0}</div>
+                            <div class="metric-label">Tab Switches</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric-value" id="violations-${session.session_id}">${session.total_violations || 0}</div>
+                            <div class="metric-label">Violations</div>
+                        </div>
+                        <div class="metric">
+                            <div class="metric-value" id="blinks-${session.session_id}">${session.blink_count || 0}</div>
+                            <div class="metric-label">Blinks</div>
+                        </div>
+                    </div>
+                    <div class="tracking-info">
+                        <div class="tracking-row">
+                            <span>Attention Zone:</span>
+                            <span id="zone-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span>Head Direction:</span>
+                            <span id="head-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span>Gaze:</span>
+                            <span id="gaze-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span>Eye State:</span>
+                            <span id="eye-${session.session_id}">-</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            grid.appendChild(card);
+        }
+
+        function updateSessionCard(data) {
+            const session = sessions.get(data.session_id);
+            if (!session) {
+                sessions.set(data.session_id, data);
+                createSessionCard(data);
+                return;
+            }
+
+            // Update video frame
+            if (data.frame_data) {
+                const videoImg = document.getElementById(`video-${data.session_id}`);
+                if (videoImg) {
+                    videoImg.src = 'data:image/jpeg;base64,' + data.frame_data;
+                }
+            }
+
+            // Update tracking info
+            if (data.tracking_data) {
+                const head = data.tracking_data.head_pose;
+                const gaze = data.tracking_data.gaze;
+                const eye = data.tracking_data.eye_data;
+                const zoneInfo = data.tracking_data.zone_info;
+                
+                // Update attention zone
+                if (zoneInfo) {
+                    const zoneEl = document.getElementById(`zone-${data.session_id}`);
+                    const zoneEmojis = { green: '🟢', yellow: '🟡', red: '🔴' };
+                    const zoneNames = { green: 'Center', yellow: 'Warning', red: 'Alert' };
+                    const emoji = zoneEmojis[zoneInfo.current_zone] || '⚪';
+                    const name = zoneNames[zoneInfo.current_zone] || 'Unknown';
+                    const duration = zoneInfo.duration_in_zone ? ` (${zoneInfo.duration_in_zone.toFixed(1)}s)` : '';
+                    zoneEl.textContent = `${emoji} ${name}${duration}`;
+                    zoneEl.style.color = zoneInfo.current_zone === 'red' ? '#e74c3c' : 
+                                         zoneInfo.current_zone === 'yellow' ? '#f39c12' : '#27ae60';
+                }
+                
+                if (head) {
+                    document.getElementById(`head-${data.session_id}`).textContent = 
+                        `${head.direction} (Y:${head.yaw.toFixed(0)}° P:${head.pitch.toFixed(0)}°)`;
+                }
+                
+                if (gaze) {
+                    const gazeEl = document.getElementById(`gaze-${data.session_id}`);
+                    const indicator = gaze.looking_away ? '🔴' : '🟢';
+                    gazeEl.textContent = `${indicator} ${gaze.horizontal}/${gaze.vertical}`;
+                }
+                
+                if (eye) {
+                    const eyeEl = document.getElementById(`eye-${data.session_id}`);
+                    eyeEl.textContent = eye.is_blinking ? '👁️ Blinking' : `👁️ Open (EAR: ${eye.left_ear.toFixed(2)})`;
+                }
+                
+                // Update blink count
+                if (eye) {
+                    document.getElementById(`blinks-${data.session_id}`).textContent = eye.blink_count;
+                }
+            }
+
+            // Update face count
+            document.getElementById(`faces-${data.session_id}`).textContent = data.face_count;
+            
+            // Update status badge
+            const statusBadge = document.getElementById(`status-${data.session_id}`);
+            if (data.violations && data.violations.length > 0) {
+                const highSeverity = data.violations.some(v => v.severity === 'high');
+                statusBadge.className = `status-badge ${highSeverity ? 'status-critical' : 'status-warning'}`;
+                statusBadge.textContent = highSeverity ? 'Critical' : 'Warning';
+            } else {
+                statusBadge.className = 'status-badge status-normal';
+                statusBadge.textContent = 'Normal';
+            }
+
+            // Update violations count
+            if (data.violations) {
+                document.getElementById(`violations-${data.session_id}`).textContent = 
+                    parseInt(document.getElementById(`violations-${data.session_id}`).textContent) + data.violations.length;
+            }
+        }
+
+        function updateSessionMetrics(sessionId) {
+            const session = sessions.get(sessionId);
+            if (session) {
+                document.getElementById(`tabs-${sessionId}`).textContent = session.tab_switches || 0;
+            }
+        }
+
+        function addViolation(violation) {
+            const list = document.getElementById('violationList');
+            const item = document.createElement('div');
+            item.className = `violation-item ${violation.severity}`;
+            
+            const time = new Date(violation.timestamp).toLocaleTimeString();
+            
+            item.innerHTML = `
+                <div class="violation-time">${time} - ${violation.session_id?.substring(0, 15) || 'Unknown'}...</div>
+                <div class="violation-type">${violation.type}</div>
+                <div>${violation.message}</div>
+                <div style="font-size: 0.75rem; margin-top: 5px; opacity: 0.7;">Severity: ${violation.severity}</div>
+            `;
+            
+            list.insertBefore(item, list.firstChild);
+            
+            // Keep only last 20 violations
+            while (list.children.length > 20) {
+                list.removeChild(list.lastChild);
+            }
+        }
+
+        function updateStats() {
+            document.getElementById('activeSessions').textContent = sessions.size;
+            document.getElementById('totalViolations').textContent = totalViolationCount;
+            document.getElementById('criticalAlerts').textContent = criticalAlertCount;
+        }
+
+        // Auto-refresh every 5 seconds
+        setInterval(loadActiveSessions, 5000);
+    </script>
+</body>
+</html>

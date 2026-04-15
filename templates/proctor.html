@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proctor Dashboard - Multi-Student Monitoring</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a0a1a;
+            color: #fff;
+            min-height: 100vh;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 1.5rem;
+        }
+
+        .connection-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #27ae60;
+            animation: blink 2s infinite;
+        }
+
+        @keyframes blink {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.3;
+            }
+        }
+
+        .main-container {
+            padding: 20px;
+            min-height: calc(100vh - 70px);
+        }
+
+        .students-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(450px, 1fr));
+            gap: 20px;
+        }
+
+        .student-card {
+            background: #16213e;
+            border-radius: 15px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            border: 2px solid #0f3460;
+            transition: border-color 0.3s;
+        }
+
+        .student-card:hover {
+            border-color: #667eea;
+        }
+
+        .student-card.alert {
+            border-color: #e74c3c;
+            animation: pulse-alert 2s infinite;
+        }
+
+        .student-card.warning {
+            border-color: #f39c12;
+        }
+
+        @keyframes pulse-alert {
+
+            0%,
+            100% {
+                border-color: #e74c3c;
+            }
+
+            50% {
+                border-color: #ff6b6b;
+            }
+        }
+
+        .student-header {
+            padding: 12px 15px;
+            background: #0f3460;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .student-id {
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .student-status {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .status-badge {
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: bold;
+        }
+
+        .status-active {
+            background: rgba(39, 174, 96, 0.2);
+            color: #27ae60;
+        }
+
+        .status-warning {
+            background: rgba(243, 156, 18, 0.2);
+            color: #f39c12;
+        }
+
+        .status-alert {
+            background: rgba(231, 76, 60, 0.2);
+            color: #e74c3c;
+        }
+
+        .violation-count {
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+
+        .video-section {
+            height: 200px;
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .video-section img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        .metrics-panel {
+            padding: 15px;
+            flex: 1;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .metric-item {
+            background: #0f3460;
+            padding: 8px;
+            border-radius: 6px;
+            text-align: center;
+        }
+
+        .metric-value {
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .tracking-info {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            font-size: 0.8rem;
+        }
+
+        .tracking-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 0;
+            border-bottom: 1px solid #0f3460;
+        }
+
+        .no-students {
+            text-align: center;
+            padding: 60px;
+            opacity: 0.6;
+        }
+
+        .last-update {
+            font-size: 0.7rem;
+            opacity: 0.5;
+            text-align: right;
+            margin-top: 8px;
+        }
+
+        .student-count {
+            font-size: 1rem;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+    <script>
+        // Suppress the 'mce-autosize-textarea' already defined error
+        window.addEventListener('error', function (e) {
+            if (e.message && e.message.includes('mce-autosize-textarea')) {
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                return false;
+            }
+        }, true);
+
+        // Also suppress via console.error override if needed
+        const originalConsoleError = console.error;
+        console.error = function () {
+            if (arguments[0] && typeof arguments[0] === 'string' && arguments[0].includes('mce-autosize-textarea')) {
+                return;
+            }
+            originalConsoleError.apply(console, arguments);
+        };
+    </script>
+    <div class="header">
+        <h1>📹 Proctor Dashboard - Multi-Student Monitoring</h1>
+        <div style="display: flex; gap: 15px; align-items: center;">
+            <div class="student-count" id="studentCount">0 Students</div>
+            <div class="connection-status">
+                <span class="status-dot"></span>
+                <span id="connStatus">Connected</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <div class="students-grid" id="studentsGrid">
+            <div class="no-students">
+                <div class="icon">�</div>
+                <div>Waiting for students to join...</div>
+                <div style="font-size: 0.9rem; margin-top: 10px; opacity: 0.7;">
+                    Students will appear here when they start their exams
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        socket.on('tab_switch_update', (data) => {
+            console.log('[PROCTOR] Tab switch received:', data);
+            const tabEl = document.getElementById(`tab-${data.session_id}`);
+            if (tabEl) {
+                tabEl.textContent = data.count;
+                tabEl.className = 'metric-value ' + (data.count > 3 ? 'danger' : 'warning');
+            }
+        });
+
+        socket.on('violation_alert', (data) => {
+            console.log('[PROCTOR] Violation alert received:', data);
+            const violationsEl = document.getElementById(`violations-${data.session_id}`);
+            if (violationsEl) {
+                // If we have total_violations in data, use it, otherwise increment
+                const current = parseInt(violationsEl.textContent) || 0;
+                violationsEl.textContent = current + 1;
+                violationsEl.className = 'metric-value danger';
+            }
+        });
+
+        const sessions = new Map();
+        let sessionViolations = new Map();
+
+        // Register as proctor
+        socket.on('connect', () => {
+            console.log('[PROCTOR] Connected to server, SID:', socket.id);
+            document.getElementById('connStatus').textContent = 'Connected';
+            document.querySelector('.status-dot').style.background = '#27ae60';
+            socket.emit('register_proctor');
+            loadActiveSessions();
+        });
+
+        socket.on('connect_error', (error) => {
+            console.error('[PROCTOR] Connection Error:', error);
+            document.getElementById('connStatus').textContent = 'Error: ' + error.message;
+        });
+
+        socket.on('disconnect', (reason) => {
+            console.warn('[PROCTOR] Disconnected:', reason);
+            document.getElementById('connStatus').textContent = 'Disconnected';
+            document.querySelector('.status-dot').style.background = '#e74c3c';
+        });
+
+        // Load active sessions
+        async function loadActiveSessions() {
+            try {
+                const response = await fetch('/api/active-sessions');
+                const data = await response.json();
+
+                data.forEach(session => {
+                    if (!sessions.has(session.session_id)) {
+                        sessions.set(session.session_id, session);
+                        createStudentCard(session);
+                    }
+                });
+                updateStudentCount();
+            } catch (e) {
+                console.error('Error loading sessions:', e);
+            }
+        }
+
+        function updateStudentCount() {
+            const count = sessions.size;
+            document.getElementById('studentCount').textContent =
+                `${count} Student${count !== 1 ? 's' : ''}`;
+        }
+
+        function createStudentCard(session) {
+            const grid = document.getElementById('studentsGrid');
+
+            // Remove "no students" message if exists
+            if (grid.children.length === 1 && grid.children[0].classList.contains('no-students')) {
+                grid.innerHTML = '';
+            }
+
+            // Check if card already exists
+            if (document.getElementById(`card-${session.session_id}`)) {
+                return;
+            }
+
+            const card = document.createElement('div');
+            card.className = 'student-card';
+            card.id = `card-${session.session_id}`;
+
+            const shortId = session.session_id.substring(0, 20);
+
+            card.innerHTML = `
+                <div class="student-header">
+                    <span class="student-id">${shortId}...</span>
+                    <div class="student-status">
+                        <span class="violation-count" id="violations-${session.session_id}">Violations: 0</span>
+                        <span class="status-badge status-active" id="status-${session.session_id}">Active</span>
+                    </div>
+                </div>
+                <div class="video-section" id="video-${session.session_id}">
+                    <div class="video-placeholder">
+                        <div class="icon">📹</div>
+                        <div>Waiting for video...</div>
+                    </div>
+                </div>
+                <div class="metrics-panel">
+                    <div class="metrics-grid">
+                        <div class="metric-item">
+                            <div class="metric-value" id="faces-${session.session_id}">-</div>
+                            <div class="metric-label">Faces</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-value" id="tabs-${session.session_id}">0</div>
+                            <div class="metric-label">Tab Switches</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-value" id="blinks-${session.session_id}">0</div>
+                            <div class="metric-label">Blinks</div>
+                        </div>
+                        <div class="metric-item">
+                            <div class="metric-value" id="zone-${session.session_id}">-</div>
+                            <div class="metric-label">Zone</div>
+                        </div>
+                    </div>
+                    <div class="tracking-info">
+                        <div class="tracking-row">
+                            <span class="tracking-label">Direction:</span>
+                            <span class="tracking-value" id="direction-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span class="tracking-label">Gaze:</span>
+                            <span class="tracking-value" id="gaze-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span class="tracking-label">Yaw:</span>
+                            <span class="tracking-value" id="yaw-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span class="tracking-label">Pitch:</span>
+                            <span class="tracking-value" id="pitch-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span class="tracking-label">Eye State:</span>
+                            <span class="tracking-value" id="eye-${session.session_id}">-</span>
+                        </div>
+                        <div class="tracking-row">
+                            <span class="tracking-label">Time in Zone:</span>
+                            <span class="tracking-value" id="duration-${session.session_id}">-</span>
+                        </div>
+                    </div>
+                    <div class="last-update" id="update-${session.session_id}">Waiting for data...</div>
+                </div>
+            `;
+
+            grid.appendChild(card);
+        }
+
+        // Handle proctor frame updates
+        socket.on('proctor_frame_update', (data) => {
+            try {
+                if (!data || !data.session_id) {
+                    console.warn('[PROCTOR] Received invalid update data:', data);
+                    return;
+                }
+
+                console.log(`[PROCTOR] Frame update from ${data.session_id.substring(0, 8)}... faces:${data.face_count} frame:${!!data.frame_data}`);
+
+                // Add to sessions if new
+                if (!sessions.has(data.session_id)) {
+                    console.log('[PROCTOR] New session detected:', data.session_id);
+                    sessions.set(data.session_id, data);
+                    createStudentCard(data);
+                    updateStudentCount();
+                } else {
+                    // Update session data
+                    const existing = sessions.get(data.session_id);
+                    Object.assign(existing, data);
+                }
+
+                // Update the student card
+                updateStudentCard(data);
+            } catch (err) {
+                console.error('[PROCTOR] Error in proctor_frame_update handler:', err);
+            }
+        });
+
+        function updateStudentCard(data) {
+            const sessionId = data.session_id;
+            console.log('[DEBUG] updateStudentCard called for:', sessionId);
+
+            // Update video frame
+            if (data.frame_data) {
+                const videoContainer = document.getElementById(`video-${sessionId}`);
+                if (videoContainer) {
+                    let img = document.getElementById(`img-${sessionId}`);
+                    if (!img) {
+                        videoContainer.innerHTML = '';
+                        img = document.createElement('img');
+                        img.id = `img-${sessionId}`;
+                        img.style.width = '100%';
+                        img.style.height = '100%';
+                        img.style.objectFit = 'contain';
+                        videoContainer.appendChild(img);
+                    }
+                    img.src = 'data:image/jpeg;base64,' + data.frame_data;
+                }
+            }
+
+            // Update faces
+            const facesEl = document.getElementById(`faces-${sessionId}`);
+            if (facesEl && data.face_count !== undefined) {
+                facesEl.textContent = data.face_count;
+                facesEl.className = 'metric-value ' +
+                    (data.face_count === 1 ? 'success' : data.face_count > 1 ? 'danger' : 'warning');
+            }
+
+            // Update tracking data
+            if (data.tracking_data) {
+                const head = data.tracking_data.head_pose;
+                const gaze = data.tracking_data.gaze;
+                const eye = data.tracking_data.eye_data;
+                const zoneInfo = data.tracking_data.zone_info;
+
+                // Update zone
+                const zoneEl = document.getElementById(`zone-${sessionId}`);
+                if (zoneEl && zoneInfo) {
+                    const zoneEmojis = { green: '🟢', yellow: '🟡', red: '🔴' };
+                    const emoji = zoneEmojis[zoneInfo.current_zone] || '⚪';
+                    zoneEl.innerHTML = `${emoji} ${zoneInfo.current_zone.toUpperCase()}`;
+                    zoneEl.className = 'metric-value ' +
+                        (zoneInfo.current_zone === 'green' ? 'success' :
+                            zoneInfo.current_zone === 'yellow' ? 'warning' : 'danger');
+                }
+
+                // Update card status based on zone
+                const card = document.getElementById(`card-${sessionId}`);
+                if (card && zoneInfo) {
+                    card.className = 'student-card ' +
+                        (zoneInfo.current_zone === 'red' ? 'alert' :
+                            zoneInfo.current_zone === 'yellow' ? 'warning' : '');
+
+                    const statusEl = document.getElementById(`status-${sessionId}`);
+                    if (statusEl) {
+                        statusEl.className = 'status-badge ' +
+                            (zoneInfo.current_zone === 'red' ? 'status-alert' :
+                                zoneInfo.current_zone === 'yellow' ? 'status-warning' : 'status-active');
+                        statusEl.textContent = zoneInfo.current_zone === 'green' ? 'Active' :
+                            zoneInfo.current_zone === 'yellow' ? 'Warning' : 'Alert';
+                    }
+                }
+
+                // Update direction
+                const dirEl = document.getElementById(`direction-${sessionId}`);
+                if (dirEl && head) {
+                    dirEl.textContent = head.direction || 'center';
+                }
+
+                // Update yaw
+                const yawEl = document.getElementById(`yaw-${sessionId}`);
+                if (yawEl && head) {
+                    yawEl.textContent = `${head.yaw.toFixed(1)}°`;
+                    yawEl.className = 'tracking-value ' +
+                        (Math.abs(head.yaw) > 30 ? 'red' : Math.abs(head.yaw) > 15 ? 'yellow' : 'green');
+                }
+
+                // Update pitch
+                const pitchEl = document.getElementById(`pitch-${sessionId}`);
+                if (pitchEl && head) {
+                    pitchEl.textContent = `${head.pitch.toFixed(1)}°`;
+                    pitchEl.className = 'tracking-value ' +
+                        (Math.abs(head.pitch) > 25 ? 'red' : Math.abs(head.pitch) > 12 ? 'yellow' : 'green');
+                }
+
+                // Update gaze
+                const gazeEl = document.getElementById(`gaze-${sessionId}`);
+                if (gazeEl && gaze) {
+                    const indicator = gaze.looking_away ? '🔴' : '🟢';
+                    gazeEl.textContent = `${indicator} ${gaze.horizontal}/${gaze.vertical}`;
+                    gazeEl.className = 'tracking-value ' + (gaze.looking_away ? 'red' : 'green');
+                }
+
+                // Update eye state
+                const eyeEl = document.getElementById(`eye-${sessionId}`);
+                if (eyeEl && eye) {
+                    eyeEl.textContent = eye.is_blinking ? 'Blinking' : 'Open';
+                }
+
+                // Update blink count
+                const blinkEl = document.getElementById(`blinks-${sessionId}`);
+                if (blinkEl && eye) {
+                    blinkEl.textContent = eye.blink_count;
+                }
+
+                // Update duration
+                const durationEl = document.getElementById(`duration-${sessionId}`);
+                if (durationEl && zoneInfo) {
+                    durationEl.textContent = `${zoneInfo.duration_in_zone.toFixed(1)}s`;
+                    durationEl.className = 'tracking-value ' +
+                        (zoneInfo.current_zone === 'red' ? 'red' :
+                            zoneInfo.current_zone === 'yellow' ? 'yellow' : 'green');
+                }
+            }
+
+            // Update tab switches
+            const tabsEl = document.getElementById(`tabs-${sessionId}`);
+            if (tabsEl && data.tab_switches !== undefined) {
+                tabsEl.textContent = data.tab_switches;
+            }
+
+            // Update blink count from session if not in tracking_data
+            const blinkEl = document.getElementById(`blinks-${sessionId}`);
+            if (blinkEl && data.blink_count !== undefined) {
+                blinkEl.textContent = data.blink_count;
+            }
+
+            // Update timestamp
+            const updateEl = document.getElementById(`update-${sessionId}`);
+            if (updateEl) {
+                updateEl.textContent = `Updated: ${new Date().toLocaleTimeString()}`;
+            }
+        }
+
+        // Handle violation alerts
+        socket.on('violation_alert', (data) => {
+            if (!sessionViolations.has(data.session_id)) {
+                sessionViolations.set(data.session_id, []);
+            }
+            sessionViolations.get(data.session_id).push(data);
+
+            // Update violation count on card
+            const violationsEl = document.getElementById(`violations-${data.session_id}`);
+            if (violationsEl) {
+                const count = sessionViolations.get(data.session_id).length;
+                violationsEl.textContent = `Violations: ${count}`;
+            }
+        });
+
+        // Auto-refresh sessions every 5 seconds
+        setInterval(loadActiveSessions, 5000);
+    </script>
+</body>
+
+</html>

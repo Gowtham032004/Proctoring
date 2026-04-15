@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Proctoring System - Online Exam</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 800px;
+            width: 90%;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .exam-info {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+
+        .camera-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 30px;
+        }
+
+        #video {
+            width: 100%;
+            max-width: 640px;
+            height: 480px;
+            border-radius: 15px;
+            object-fit: cover;
+            background: #000;
+        }
+
+        #canvas {
+            display: none;
+        }
+
+        .status-panel {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .status-card {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .status-card h3 {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .status-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .status-value.warning {
+            color: #ffc107;
+        }
+
+        .status-value.danger {
+            color: #dc3545;
+        }
+
+        .status-value.success {
+            color: #28a745;
+        }
+
+        .alerts-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            width: 350px;
+            z-index: 1000;
+        }
+
+        .alert {
+            background: white;
+            border-left: 5px solid #dc3545;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            animation: slideIn 0.3s ease-out;
+        }
+
+        .alert.warning {
+            border-left-color: #ffc107;
+        }
+
+        .alert.info {
+            border-left-color: #17a2b8;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        .alert-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .alert-title {
+            font-weight: bold;
+            color: #333;
+        }
+
+        .alert-time {
+            font-size: 12px;
+            color: #666;
+        }
+
+        .alert-message {
+            color: #555;
+            font-size: 14px;
+        }
+
+        .violation-log {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .violation-item {
+            padding: 10px;
+            margin-bottom: 10px;
+            background: white;
+            border-radius: 5px;
+            border-left: 4px solid #dc3545;
+        }
+
+        .btn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: all 0.3s;
+            margin: 5px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .exam-controls {
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        .fullscreen-warning {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            color: white;
+        }
+
+        .fullscreen-warning h2 {
+            margin-bottom: 20px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body>
+    <script>
+        // Suppress the 'mce-autosize-textarea' already defined error
+        window.addEventListener('error', function (e) {
+            if (e.message && e.message.includes('mce-autosize-textarea')) {
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                return false;
+            }
+        }, true);
+    </script>
+    <div class="alerts-container" id="alertsContainer"></div>
+
+    <div class="fullscreen-warning" id="fullscreenWarning">
+        <h2>⚠️ Fullscreen Required</h2>
+        <p>Please return to fullscreen mode to continue the exam.</p>
+        <button class="btn btn-primary" onclick="enterFullscreen()">Enter Fullscreen</button>
+    </div>
+
+    <div class="container">
+        <h1>🎓 AI Proctored Online Exam</h1>
+
+        <div class="exam-info">
+            <h3>Exam Instructions:</h3>
+            <ul>
+                <li>Keep your face visible in the camera at all times</li>
+                <li>Do not switch tabs or minimize the window</li>
+                <li>No other person should be visible in the frame</li>
+                <li>Look at the screen while answering questions</li>
+                <li>The system will automatically detect violations</li>
+            </ul>
+        </div>
+
+        <div class="camera-section">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="status-panel">
+            <div class="status-card">
+                <h3>Tab Switches</h3>
+                <div class="status-value" id="tabCount">0</div>
+            </div>
+            <div class="status-card">
+                <h3>Face Status</h3>
+                <div class="status-value success" id="faceStatus">Detecting...</div>
+            </div>
+            <div class="status-card">
+                <h3>Attention Zone</h3>
+                <div class="status-value success" id="attentionZone">🟢 Center</div>
+            </div>
+            <div class="status-card">
+                <h3>Violations</h3>
+                <div class="status-value" id="violationCount">0</div>
+            </div>
+            <div class="status-card">
+                <h3>Exam Duration</h3>
+                <div class="status-value" id="duration">00:00</div>
+            </div>
+        </div>
+
+        <div class="exam-controls">
+            <button class="btn btn-primary" id="startBtn" onclick="startExam()">Start Exam</button>
+            <button class="btn btn-danger hidden" id="endBtn" onclick="endExam()">End Exam</button>
+        </div>
+
+        <div class="violation-log hidden" id="violationLog">
+            <h3>Violation Log</h3>
+            <div id="violationList"></div>
+        </div>
+    </div>
+
+    <script>
+        let stream = null;
+        let socket = null;
+        let sessionId = null;
+        let isExamActive = false;
+        let frameInterval = null;
+        let startTime = null;
+        let durationInterval = null;
+        let tabSwitchCount = 0;
+        let violationCount = 0;
+        let canSendFrame = true; // Flag for throttling
+
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Initialize socket connection with explicit options
+        socket = io({
+            reconnectionAttempts: 5,
+            timeout: 10000,
+            transports: ['websocket', 'polling']
+        });
+
+        socket.on('connect', () => {
+            console.log('Connected to proctoring server. SID:', socket.id);
+        });
+
+        socket.on('connect_error', (error) => {
+            console.error('Socket Connection Error:', error);
+        });
+
+        socket.on('violation_alert', (data) => {
+            showAlert(data.type, data.message, data.severity);
+            addViolationToLog(data);
+            violationCount++;
+            updateViolationDisplay();
+        });
+
+        socket.on('tab_switch_update', (data) => {
+            tabSwitchCount = data.count;
+            document.getElementById('tabCount').textContent = tabSwitchCount;
+            document.getElementById('tabCount').className = 'status-value ' +
+                (tabSwitchCount > 3 ? 'danger' : tabSwitchCount > 1 ? 'warning' : '');
+        });
+
+        socket.on('frame_analysis', (data) => {
+            // Server has finished analysis, allow next frame
+            canSendFrame = true;
+
+            const faceStatus = document.getElementById('faceStatus');
+            const attentionZone = document.getElementById('attentionZone');
+
+            if (data.face_detected) {
+                if (data.face_count === 1) {
+                    faceStatus.textContent = '✓ Detected';
+                    faceStatus.className = 'status-value success';
+                } else {
+                    faceStatus.textContent = `⚠ ${data.face_count} Faces`;
+                    faceStatus.className = 'status-value danger';
+                }
+            } else {
+                faceStatus.textContent = '✗ No Face';
+                faceStatus.className = 'status-value danger';
+            }
+
+            // Update attention zone display
+            if (data.tracking_data && data.tracking_data.zone_info) {
+                const zone = data.tracking_data.zone_info.current_zone;
+                const duration = data.tracking_data.zone_info.duration_in_zone;
+                const zoneNames = {
+                    'green': { emoji: '🟢', text: 'Center', class: 'success' },
+                    'yellow': { emoji: '🟡', text: 'Warning', class: 'warning' },
+                    'red': { emoji: '🔴', text: 'Look Back!', class: 'danger' }
+                };
+                const zoneInfo = zoneNames[zone] || zoneNames['green'];
+
+                attentionZone.textContent = `${zoneInfo.emoji} ${zoneInfo.text}`;
+                attentionZone.className = `status-value ${zoneInfo.class}`;
+
+                // Show duration in red/yellow zones
+                if (zone !== 'green' && duration > 0) {
+                    attentionZone.textContent += ` (${duration.toFixed(1)}s)`;
+                }
+            }
+        });
+
+        async function startExam() {
+            // Check for camera API support
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                alert('Camera access is not supported in this browser or context.\n\nPlease:\n1. Use a modern browser (Chrome, Firefox, Edge)\n2. Access via http://localhost:5000 (not 127.0.0.1 or IP address)\n3. Ensure you are on HTTPS or localhost\n\nCurrent URL: ' + window.location.href);
+                return;
+            }
+
+            try {
+                // Request camera permission
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        width: { ideal: 640 },
+                        height: { ideal: 480 },
+                        facingMode: 'user'
+                    },
+                    audio: false
+                });
+
+                video.srcObject = stream;
+
+                // Enter fullscreen
+                await enterFullscreen();
+
+                // Generate session ID
+                sessionId = 'exam_' + Date.now();
+
+                // Start session on server
+                const startUrl = '/api/start-session';
+                console.log(`[DEBUG] Attempting fetch to ${startUrl}`);
+                const response = await fetch(startUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ session_id: sessionId })
+                }).catch(e => {
+                    console.error('[FETCH ERROR]', e);
+                    throw new Error('Network failure or CORS issue. Check if server is running at localhost:5000');
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    isExamActive = true;
+                    startTime = Date.now();
+
+                    // UI updates
+                    document.getElementById('startBtn').classList.add('hidden');
+                    document.getElementById('endBtn').classList.remove('hidden');
+                    document.getElementById('violationLog').classList.remove('hidden');
+
+                    // Start video frame processing
+                    startFrameProcessing();
+
+                    // Start duration timer
+                    durationInterval = setInterval(updateDuration, 1000);
+
+                    // Setup monitoring
+                    setupVisibilityMonitoring();
+                    setupFullscreenMonitoring();
+                    setupKeyboardMonitoring();
+
+                    showAlert('info', 'Exam started successfully. Good luck!', 'low');
+                }
+            } catch (err) {
+                console.error('Error starting exam:', err);
+                let message = err.message;
+                if (err.name === 'NotAllowedError') {
+                    message = 'Camera permission denied. Please allow camera access and try again.';
+                } else if (err.name === 'NotFoundError') {
+                    message = 'No camera found. Please connect a webcam.';
+                } else if (err.name === 'NotReadableError') {
+                    message = 'Camera is already in use by another application.';
+                } else if (err.name === 'SecurityError') {
+                    message = 'Camera access blocked due to security settings. Please use http://localhost:5000';
+                }
+                alert('Error starting exam: ' + message);
+            }
+        }
+
+        function startFrameProcessing() {
+            canSendFrame = true; // Initialize flag
+            frameInterval = setInterval(() => {
+                if (!isExamActive || !canSendFrame) return;
+
+                canSendFrame = false; // Wait for server response
+
+                canvas.width = video.videoWidth || 640;
+                canvas.height = video.videoHeight || 480;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                // Convert to base64 and send
+                const frameData = canvas.toDataURL('image/jpeg', 0.5);
+                socket.emit('video_frame', {
+                    session_id: sessionId,
+                    frame: frameData
+                });
+            }, 200); // 5 FPS for bandwidth efficiency
+        }
+
+        function setupVisibilityMonitoring() {
+            document.addEventListener('visibilitychange', () => {
+                console.log('[DEBUG] Visibility change detected:', document.visibilityState);
+                if (document.hidden && isExamActive) {
+                    socket.emit('tab_switch', {
+                        session_id: sessionId,
+                        timestamp: new Date().toISOString()
+                    });
+                    showAlert('danger', 'Warning: Focus lost! Please stay on the exam tab.', 'high');
+                }
+            });
+
+            window.addEventListener('blur', () => {
+                console.log('[DEBUG] Window blur detected');
+                if (isExamActive) {
+                    socket.emit('visibility_change', {
+                        session_id: sessionId,
+                        is_visible: false
+                    });
+                }
+            });
+        }
+
+        function setupFullscreenMonitoring() {
+            document.addEventListener('fullscreenchange', () => {
+                if (!isExamActive) return;
+
+                if (!document.fullscreenElement) {
+                    document.getElementById('fullscreenWarning').style.display = 'flex';
+                    socket.emit('tab_switch', { session_id: sessionId, timestamp: new Date().toISOString() });
+                } else {
+                    document.getElementById('fullscreenWarning').style.display = 'none';
+                }
+            });
+        }
+
+        function setupKeyboardMonitoring() {
+            let keyCount = 0;
+            document.addEventListener('keydown', (e) => {
+                if (!isExamActive) return;
+                keyCount++;
+
+                // Detect copy-paste attempts
+                if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'v')) {
+                    showAlert('warning', 'Copy/Paste detected!', 'medium');
+                }
+
+                // Send keyboard activity every 5 seconds
+                if (keyCount % 10 === 0) {
+                    socket.emit('keyboard_activity', {
+                        session_id: sessionId,
+                        key_count: keyCount
+                    });
+                }
+            });
+        }
+
+        async function enterFullscreen() {
+            const elem = document.documentElement;
+            if (elem.requestFullscreen) {
+                await elem.requestFullscreen();
+            } else if (elem.webkitRequestFullscreen) {
+                await elem.webkitRequestFullscreen();
+            } else if (elem.msRequestFullscreen) {
+                await elem.msRequestFullscreen();
+            }
+        }
+
+        async function endExam() {
+            if (!isExamActive) return;
+
+            if (!confirm('Are you sure you want to end the exam?')) return;
+
+            isExamActive = false;
+
+            // Stop intervals
+            clearInterval(frameInterval);
+            clearInterval(durationInterval);
+
+            // Stop camera
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+
+            // End session on server
+            const response = await fetch('/api/end-session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: sessionId })
+            });
+
+            const result = await response.json();
+
+            // Exit fullscreen
+            if (document.fullscreenElement) {
+                document.exitFullscreen();
+            }
+
+            // Show summary
+            alert(`Exam ended!\n\nSummary:\n- Duration: ${document.getElementById('duration').textContent}\n- Tab Switches: ${tabSwitchCount}\n- Violations: ${violationCount}`);
+
+            // Reset UI
+            document.getElementById('startBtn').classList.remove('hidden');
+            document.getElementById('endBtn').classList.add('hidden');
+            document.getElementById('violationLog').classList.add('hidden');
+            document.getElementById('tabCount').textContent = '0';
+            document.getElementById('violationCount').textContent = '0';
+            document.getElementById('duration').textContent = '00:00';
+            document.getElementById('faceStatus').textContent = 'Detecting...';
+            document.getElementById('faceStatus').className = 'status-value success';
+            document.getElementById('attentionZone').textContent = '🟢 Center';
+            document.getElementById('attentionZone').className = 'status-value success';
+            document.getElementById('violationList').innerHTML = '';
+        }
+
+        function updateDuration() {
+            const elapsed = Math.floor((Date.now() - startTime) / 1000);
+            const minutes = Math.floor(elapsed / 60);
+            const seconds = elapsed % 60;
+            document.getElementById('duration').textContent =
+                `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+        }
+
+        function updateViolationDisplay() {
+            document.getElementById('violationCount').textContent = violationCount;
+            document.getElementById('violationCount').className = 'status-value ' +
+                (violationCount > 5 ? 'danger' : violationCount > 2 ? 'warning' : '');
+        }
+
+        function showAlert(type, message, severity) {
+            const container = document.getElementById('alertsContainer');
+            const alert = document.createElement('div');
+            alert.className = `alert ${severity === 'low' ? 'info' : severity === 'medium' ? 'warning' : ''}`;
+
+            const time = new Date().toLocaleTimeString();
+
+            alert.innerHTML = `
+                <div class="alert-header">
+                    <span class="alert-title">${type.replace(/_/g, ' ')}</span>
+                    <span class="alert-time">${time}</span>
+                </div>
+                <div class="alert-message">${message}</div>
+            `;
+
+            container.appendChild(alert);
+
+            // Remove after 5 seconds
+            setTimeout(() => {
+                alert.style.opacity = '0';
+                alert.style.transform = 'translateX(100%)';
+                setTimeout(() => alert.remove(), 300);
+            }, 5000);
+        }
+
+        function addViolationToLog(data) {
+            const list = document.getElementById('violationList');
+            const item = document.createElement('div');
+            item.className = 'violation-item';
+            item.innerHTML = `
+                <strong>${data.type.replace(/_/g, ' ')}</strong> - ${data.timestamp}
+                <br>${data.message}
+                <br><small>Severity: ${data.severity}</small>
+            `;
+            list.insertBefore(item, list.firstChild);
+        }
+
+        // Prevent common cheating shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (!isExamActive) return;
+
+            // Prevent F12, Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+U
+            if (e.key === 'F12' ||
+                (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J')) ||
+                (e.ctrlKey && e.key === 'U')) {
+                e.preventDefault();
+                showAlert('warning', 'Developer tools blocked!', 'medium');
+            }
+
+            // Prevent Alt+Tab simulation
+            if (e.altKey && e.key === 'Tab') {
+                e.preventDefault();
+            }
+        });
+
+        // Prevent right-click context menu
+        document.addEventListener('contextmenu', (e) => {
+            if (isExamActive) {
+                e.preventDefault();
+            }
+        });
+
+        // Warn before closing
+        window.addEventListener('beforeunload', (e) => {
+            if (isExamActive) {
+                e.preventDefault();
+                e.returnValue = 'Exam is in progress. Are you sure you want to leave?';
+            }
+        });
+    </script>
+</body>
+
+</html>
